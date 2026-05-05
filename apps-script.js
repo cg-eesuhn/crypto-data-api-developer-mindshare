@@ -26,6 +26,7 @@ const HEADERS = {
 };
 
 let API_CALL_COUNT = 0;
+let BATCH_START_TIME = Date.now();
 let TOTAL_REQUESTS_NEEDED = Number.MAX_SAFE_INTEGER;
 
 // ===== UTILITY FUNCTIONS =====
@@ -74,12 +75,18 @@ function searchRepositories(
   const maxRetries = 3;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
-      // Sleep BEFORE making the call if we've made 30 calls in the current minute
-      if (API_CALL_COUNT > 0 && API_CALL_COUNT % 30 === 0) {
-        Logger.log(
-          `API call count reached ${API_CALL_COUNT}. Sleeping for 60 seconds before next batch.`,
-        );
-        Utilities.sleep(60000);
+      // Before each call, check if we've used up our batch of 29 calls
+      // (GitHub search allows 30 requests per minute)
+      if (API_CALL_COUNT > 0 && API_CALL_COUNT % 29 === 0) {
+        const elapsed = Date.now() - BATCH_START_TIME;
+        const sleepTime = Math.max(0, 61000 - elapsed); // 61s to be safe
+        if (sleepTime > 0) {
+          Logger.log(
+            `Batch of 29 reached (total: ${API_CALL_COUNT}). Sleeping ${Math.ceil(sleepTime / 1000)}s to respect rate limit.`,
+          );
+          Utilities.sleep(sleepTime);
+        }
+        BATCH_START_TIME = Date.now();
       }
 
       API_CALL_COUNT++;
@@ -91,6 +98,7 @@ function searchRepositories(
           `Rate limit exceeded. Attempt ${attempt + 1} of ${maxRetries}. Sleeping for 60 seconds.`,
         );
         Utilities.sleep(60000);
+        BATCH_START_TIME = Date.now();
       } else {
         throw e;
       }
